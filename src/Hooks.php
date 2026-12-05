@@ -2,93 +2,82 @@
 
 namespace Bayfront\Hooks;
 
-use Bayfront\ArrayHelpers\Arr;
+use InvalidArgumentException;
+use Throwable;
 
-class Hooks
+/**
+ * Manages events and filters.
+ *
+ * Hooks are stored per instance. Share a single instance (for example, through a
+ * service container) to share hooks across an application.
+ *
+ * If a hook throws an exception, the remaining hooks for that event or filter are
+ * not executed and the exception is passed to the caller. The exception to this is
+ * the "destruct" event: see __destruct().
+ */
+class Hooks implements HooksInterface
 {
 
+    public const string EVENT_ALWAYS = 'always';
+    public const string EVENT_DESTRUCT = 'destruct';
+    private const string EVENTS = 'events';
+    private const string FILTERS = 'filters';
+
+    /**
+     * Hooks, keyed by type, then name, then hook ID.
+     *
+     * @var array<string, array<string, array<string, array{id: string, function: callable, priority: int}>>>
+     */
+    private array $hooks = [
+        self::EVENTS => [],
+        self::FILTERS => []
+    ];
+
+    /**
+     * Names whose hooks have changed since they were last sorted, keyed by type.
+     *
+     * @var array<string, array<string, true>>
+     */
+    private array $unsorted = [
+        self::EVENTS => [],
+        self::FILTERS => []
+    ];
+
+    /**
+     * Current execution depth, keyed by "type:name".
+     *
+     * @var array<string, int>
+     */
+    private array $depth = [];
+
+    /**
+     * @param int $maxDepth Maximum number of times the same event or filter may be executed
+     * recursively (from within its own hooks) before a HookRecursionException is thrown.
+     */
+    public function __construct(private readonly int $maxDepth = 25)
+    {
+
+        if ($maxDepth < 1) {
+            throw new InvalidArgumentException('Maximum depth must be at least 1');
+        }
+
+    }
+
+    /**
+     * Executes the "destruct" event.
+     *
+     * Throwing from a destructor during shutdown causes a fatal error that is hard to trace,
+     * so an exception thrown by a "destruct" hook is reported as an E_USER_WARNING instead.
+     */
     public function __destruct()
     {
-        $this->doEvent('destruct');
-    }
 
-    /**
-     * Returns unique ID for a given hook name and function
-     *
-     * This is used as a unique identifier for removeEvent() and removeFilter()
-     *
-     * @param string $name
-     * @param mixed $function
-     *
-     * @return string
-     */
-
-    private function _makeId(string $name, mixed $function): string
-    {
-
-        if (is_string($function)) {
-
-            return md5($name . $function);
-
-        } else if (is_array($function)) {
-
-            return spl_object_hash($function[0]) . $function[1];
-
-        } else {
-
-            return spl_object_hash($function);
-
+        try {
+            $this->doEvent(self::EVENT_DESTRUCT);
+        } catch (Throwable $e) {
+            trigger_error(sprintf('Uncaught %s in "%s" event hook: %s in %s:%d',
+                $e::class, self::EVENT_DESTRUCT, $e->getMessage(), $e->getFile(), $e->getLine()), E_USER_WARNING);
         }
-
-    }
-
-    /**
-     * Returns array of all hooks or for a specific hook type
-     *
-     * This method exists simply to reindex array keys when calling getEvents() and getFilters()
-     *
-     * @param string $type (events|filters)
-     * @param $name (Name of hook to return, or NULL for all)
-     *
-     * @return array
-     */
-
-    private function _getHooks(string $type, $name): array
-    {
-
-        if ($type == 'events') {
-
-            $hooks = self::$events;
-
-        } else if ($type == 'filters') {
-
-            $hooks = self::$filters;
-
-        } else { // Just in case
-
-            return [];
-
-        }
-
-        if (NULL === $name) { // Return entire array
-
-            foreach ($hooks as $hook => $functions) {
-
-                $hooks[$hook] = array_values($functions); // Reindex array keys
-
-            }
-
-            return $hooks;
-
-        }
-
-        if (isset($hooks[$name])) {
-
-            return array_values($hooks[$name]); // Reindex array keys
-
-        }
-
-        return []; // None exist
 
     }
 
@@ -98,152 +87,75 @@ class Hooks
      * ############################################################
      */
 
-    private static array $events = []; // Hooked events
-
     /**
-     * Adds a hook for a given event name
-     *
-     * NOTE: Anonymous functions are unable to be removed with removeEvent(), so use them carefully.
-     *
-     * Reserved names:
-     *
-     *     always: These hooks will always be executed whenever doEvent() is called, regardless of the name.
-     *     destruct: These hooks will be executed when the script terminates.
-     *
-     * @param string $name (Name of event)
-     * @param callable $function
-     * @param int $priority (Hooks will be executed by order of priority in ascending order)
-     *
-     * @return void
+     * @inheritDoc
      */
-
-    public function addEvent(string $name, callable $function, int $priority = 10): void
+    public function addEvent(string $name, callable $function, int $priority = 10): string
     {
-
-        self::$events[$name][$this->_makeId($name, $function)] = [
-            'function' => $function,
-            'priority' => $priority
-        ];
-
+        return $this->add(self::EVENTS, $name, $function, $priority);
     }
 
     /**
-     * Checks if any events exist for a given name
-     *
-     * @param string $name
-     *
-     * @return bool
+     * @inheritDoc
      */
-
     public function hasEvent(string $name): bool
     {
-        return isset(self::$events[$name]);
+        return $this->has(self::EVENTS, $name);
     }
 
     /**
-     * Return array of all hooks for all events, or of a given event name
+     * @inheritDoc
      *
-     * @param string|null $name (Name of event)
-     *
-     * @return array
+     * @return list<array{id: string, function: callable, priority: int}>|array<string, list<array{id: string, function: callable, priority: int}>>
      */
-
-    public function getEvents(?string $name = NULL): array
+    public function getEvents(?string $name = null): array
     {
-        return $this->_getHooks('events', $name);
+        return $this->get(self::EVENTS, $name);
     }
 
     /**
-     * Removes hook from a given event, if existing
-     *
-     * Note: Hooks using anonymous functions cannot be removed using this method
-     *
-     * @param string $name (Name of event)
-     * @param callable $function (Hook to remove)
-     *
-     * @return bool (Returns true if the hook existed)
+     * @inheritDoc
      */
-
-    public function removeEvent(string $name, callable $function): bool
+    public function removeEvent(string $name, callable|string $hook): bool
     {
-
-        $id = $this->_makeId($name, $function);
-
-        if (isset(self::$events[$name][$id])) {
-
-            unset(self::$events[$name][$id]);
-
-            return true;
-
-        }
-
-        return false;
-
+        return $this->remove(self::EVENTS, $name, $hook);
     }
 
     /**
-     * Removes all hooks from a given event, if existing
-     *
-     * @param string $name (Name of event)
-     *
-     * @return bool (Returns true if the hook existed)
+     * @inheritDoc
      */
-
     public function removeEvents(string $name): bool
     {
-
-        if (isset(self::$events[$name])) {
-
-            unset(self::$events[$name]);
-
-            return true;
-
-        }
-
-        return false;
-
+        return $this->removeAll(self::EVENTS, $name);
     }
 
     /**
-     * Execute queued hooks for a given event in order of priority
-     *
-     * @param string $name (Name of event)
-     * @param mixed $arg (Optional additional argument(s) to be passed to the functions hooked to the event)
-     *
-     * @return void
+     * @inheritDoc
      */
-
-    public function doEvent(string $name, ...$arg): void
+    public function doEvent(string $name, mixed ...$args): void
     {
 
-        // -------------------- Always execute “always” event --------------------
+        $always = $this->sorted(self::EVENTS, self::EVENT_ALWAYS);
+        $hooks = $name === self::EVENT_ALWAYS ? [] : $this->sorted(self::EVENTS, $name);
 
-        if (isset(self::$events['always'])) {
+        if ($always === [] && $hooks === []) {
+            return;
+        }
 
-            $events = Arr::multisort(self::$events['always'], 'priority'); // Sort ascending by priority
+        $this->enter(self::EVENTS, $name);
 
-            foreach ($events as $event) {
+        try {
 
-                call_user_func($event['function'], $arg);
-
+            foreach ($always as $hook) {
+                ($hook['function'])($name, ...$args);
             }
 
-        }
+            foreach ($hooks as $hook) {
+                ($hook['function'])(...$args);
+            }
 
-        if (!isset(self::$events[$name])) { // No events exist with this name
-
-            return;
-
-        }
-
-        // -------------------- Execute named event --------------------
-
-        $events = Arr::multisort(self::$events[$name], 'priority'); // Sort ascending by priority
-
-        foreach ($events as $event) {
-
-            call_user_func_array($event['function'], $arg);
-
+        } finally {
+            $this->leave(self::EVENTS, $name);
         }
 
     }
@@ -254,132 +166,284 @@ class Hooks
      * ############################################################
      */
 
-    private static array $filters = []; // Hooked filters
+    /**
+     * @inheritDoc
+     */
+    public function addFilter(string $name, callable $function, int $priority = 10): string
+    {
+        return $this->add(self::FILTERS, $name, $function, $priority);
+    }
 
     /**
-     * Adds a hook for a given filter name
-     *
-     * @param string $name (Name of filter)
-     * @param callable $function
-     * @param int $priority (Filters will be executed in order of priority in ascending order)
-     *
-     * @return void
+     * @inheritDoc
      */
+    public function hasFilter(string $name): bool
+    {
+        return $this->has(self::FILTERS, $name);
+    }
 
-    public function addFilter(string $name, callable $function, int $priority = 10): void
+    /**
+     * @inheritDoc
+     *
+     * @return list<array{id: string, function: callable, priority: int}>|array<string, list<array{id: string, function: callable, priority: int}>>
+     */
+    public function getFilters(?string $name = null): array
+    {
+        return $this->get(self::FILTERS, $name);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function removeFilter(string $name, callable|string $hook): bool
+    {
+        return $this->remove(self::FILTERS, $name, $hook);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function removeFilters(string $name): bool
+    {
+        return $this->removeAll(self::FILTERS, $name);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function doFilter(string $name, mixed $value): mixed
     {
 
-        self::$filters[$name][$this->_makeId($name, $function)] = [
+        $hooks = $this->sorted(self::FILTERS, $name);
+
+        if ($hooks === []) {
+            return $value;
+        }
+
+        $this->enter(self::FILTERS, $name);
+
+        try {
+
+            foreach ($hooks as $hook) {
+                $value = ($hook['function'])($value);
+            }
+
+            return $value;
+
+        } finally {
+            $this->leave(self::FILTERS, $name);
+        }
+
+    }
+
+    /*
+     * ############################################################
+     * Shared implementation
+     * ############################################################
+     */
+
+    /**
+     * Returns the ID for a callable, or returns the given hook ID.
+     *
+     * The same callable always produces the same ID, so a callable can be removed
+     * by passing either the callable itself or the ID returned when it was added.
+     *
+     * @param callable|string $hook
+     *
+     * @return string
+     */
+    private function makeId(callable|string $hook): string
+    {
+
+        if (is_string($hook)) { // Function name, "Class::method" or hook ID
+            return ltrim($hook, '\\');
+        }
+
+        if (is_object($hook)) { // Closure or invokable object
+            // PhpStorm does not narrow callable after is_object(), so it reports a false positive here
+            /** @noinspection PhpParamsInspection */
+            return spl_object_hash($hook);
+        }
+
+        if (is_array($hook)) { // [object|class-string, method]
+
+            [$target, $method] = $hook;
+
+            $class = is_object($target) ? spl_object_hash($target) : ltrim($target, '\\');
+
+            return $class . '::' . $method;
+
+        }
+
+        throw new InvalidArgumentException('Unsupported callable type'); // Unreachable: callables are strings, objects or arrays
+
+    }
+
+    /**
+     * @param string $type
+     * @param string $name
+     * @param callable $function
+     * @param int $priority
+     * @return string
+     */
+    private function add(string $type, string $name, callable $function, int $priority): string
+    {
+
+        $id = $this->makeId($function);
+
+        // Remove first, so a re-added hook is ordered as the most recently added
+        unset($this->hooks[$type][$name][$id]);
+
+        $this->hooks[$type][$name][$id] = [
+            'id' => $id,
             'function' => $function,
             'priority' => $priority
         ];
 
+        $this->unsorted[$type][$name] = true;
+
+        return $id;
+
     }
 
     /**
-     * Checks if any filters exist for a given name
-     *
-     * @param string $name (Name of filter)
-     *
+     * @param string $type
+     * @param string $name
      * @return bool
      */
-
-    public function hasFilter(string $name): bool
+    private function has(string $type, string $name): bool
     {
-        return isset(self::$filters[$name]);
+        return !empty($this->hooks[$type][$name]);
     }
 
     /**
-     * Return array of all hooks for all filters, or of a given filter name
+     * Returns hooks for a given name in order of execution, sorting them only if they changed.
      *
-     * @param string|null $name (Name of filter)
+     * uasort() is stable, so hooks with equal priority keep the order they were added in.
      *
-     * @return array
+     * @param string $type
+     * @param string $name
+     * @return array<string, array{id: string, function: callable, priority: int}>
      */
-
-    public function getFilters(?string $name = NULL): array
-    {
-        return $this->_getHooks('filters', $name);
-    }
-
-    /**
-     * Removes hook from a given filter, if existing
-     *
-     * Note: Hooks using anonymous functions cannot be removed using this method
-     *
-     * @param string $name (Name of filter)
-     * @param callable $function (Hook to remove)
-     *
-     * @return bool (Whether the hook existed)
-     */
-
-    public function removeFilter(string $name, callable $function): bool
+    private function sorted(string $type, string $name): array
     {
 
-        $id = $this->_makeId($name, $function);
+        if (!isset($this->hooks[$type][$name])) {
+            return [];
+        }
 
-        if (isset(self::$filters[$name][$id])) {
+        if (isset($this->unsorted[$type][$name])) {
 
-            unset(self::$filters[$name][$id]);
+            uasort($this->hooks[$type][$name], fn(array $a, array $b): int => $a['priority'] <=> $b['priority']);
 
-            return true;
+            unset($this->unsorted[$type][$name]);
 
         }
 
-        return false;
+        return $this->hooks[$type][$name];
 
     }
 
     /**
-     * Removes all hooks from a given filter, if existing
-     *
-     * @param string $name (Name of filter)
-     *
-     * @return bool (Whether any hooks existed)
+     * @param string $type
+     * @param string|null $name
+     * @return list<array{id: string, function: callable, priority: int}>|array<string, list<array{id: string, function: callable, priority: int}>>
      */
-
-    public function removeFilters(string $name): bool
+    private function get(string $type, ?string $name): array
     {
 
-        if (isset(self::$filters[$name])) {
-
-            unset(self::$filters[$name]);
-
-            return true;
-
+        if ($name !== null) {
+            return array_values($this->sorted($type, $name));
         }
 
-        return false;
+        $all = [];
+
+        foreach (array_keys($this->hooks[$type]) as $hookName) {
+            $all[$hookName] = array_values($this->sorted($type, (string)$hookName));
+        }
+
+        return $all;
 
     }
 
     /**
-     * Filters value through queued filters in order of priority
-     *
-     * @param string $name (Name of filter)
-     * @param mixed $value (Original value to be filtered)
-     *
-     * @return mixed (Filtered value)
+     * @param string $type
+     * @param string $name
+     * @param callable|string $hook
+     * @return bool
      */
-
-    public function doFilter(string $name, mixed $value): mixed
+    private function remove(string $type, string $name, callable|string $hook): bool
     {
 
-        if (!isset(self::$filters[$name])) { // No filters exist, return original value
+        $id = $this->makeId($hook);
 
-            return $value;
-
+        if (!isset($this->hooks[$type][$name][$id])) {
+            return false;
         }
 
-        $filters = Arr::multisort(self::$filters[$name], 'priority'); // Sort ascending by priority
+        unset($this->hooks[$type][$name][$id]);
 
-        foreach ($filters as $filter) {
-
-            $value = call_user_func_array($filter['function'], [$value]);
-
+        if ($this->hooks[$type][$name] === []) {
+            $this->removeAll($type, $name);
         }
 
-        return $value;
+        return true;
+
+    }
+
+    /**
+     * @param string $type
+     * @param string $name
+     * @return bool
+     */
+    private function removeAll(string $type, string $name): bool
+    {
+
+        if (!isset($this->hooks[$type][$name])) {
+            return false;
+        }
+
+        unset($this->hooks[$type][$name], $this->unsorted[$type][$name]);
+
+        return true;
+
+    }
+
+    /**
+     * @param string $type
+     * @param string $name
+     * @return void
+     * @throws HookRecursionException
+     */
+    private function enter(string $type, string $name): void
+    {
+
+        $key = $type . ':' . $name;
+
+        $depth = ($this->depth[$key] ?? 0) + 1;
+
+        if ($depth > $this->maxDepth) {
+            throw new HookRecursionException(sprintf('Maximum recursion depth of %d exceeded for %s "%s"',
+                $this->maxDepth, $type === self::EVENTS ? 'event' : 'filter', $name));
+        }
+
+        $this->depth[$key] = $depth;
+
+    }
+
+    /**
+     * @param string $type
+     * @param string $name
+     * @return void
+     */
+    private function leave(string $type, string $name): void
+    {
+
+        $key = $type . ':' . $name;
+
+        if (--$this->depth[$key] === 0) {
+            unset($this->depth[$key]);
+        }
 
     }
 

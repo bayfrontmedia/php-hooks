@@ -12,6 +12,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities
 
+## [3.0.0] - 2026.12.05
+
+### Added
+
+- Added `HooksInterface`.
+- Added `HookRecursionException`, thrown when an event or filter recurses beyond a maximum depth,
+configurable with the new `$maxDepth` constructor parameter.
+- `addEvent()` and `addFilter()` return a hook ID, which can be passed to `removeEvent()` and `removeFilter()`.
+This allows anonymous functions to be removed.
+- Added `Hooks::EVENT_ALWAYS` and `Hooks::EVENT_DESTRUCT` constants.
+- Added PHPUnit tests, PHPStan analysis and a GitHub Actions workflow.
+
+### Changed
+
+- Updated minimum PHP version to `8.4`.
+- Hooks are now stored per instance instead of statically.
+- `always` hooks receive the event name as their first argument, followed by the event's arguments.
+- Hooks with equal priority are executed in the order they were added.
+- Hooks are sorted only when they change, instead of on every `doEvent()` and `doFilter()` call.
+- An exception thrown by a `destruct` hook is reported as an `E_USER_WARNING`.
+
+### Removed
+
+- Removed the `bayfrontmedia/php-array-helpers` dependency.
+
+### Fixed
+
+- Fixed `destruct` hooks running once for every `Hooks` instance destroyed.
+- Fixed `always` hooks running twice when calling `doEvent('always')`.
+- Fixed a `TypeError` when adding or removing static method callables, such as `[MyClass::class, 'method']`.
+- Fixed `hasEvent()` and `hasFilter()` returning `true` after the last hook was removed.
+
 ## [2.0.1] - 2024.12.23
 
 ### Added
