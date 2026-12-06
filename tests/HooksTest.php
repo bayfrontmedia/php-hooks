@@ -17,9 +17,10 @@ function hooks_test_upper(string $value): string
 class HooksTestStatic
 {
 
+    /** @var list<array<mixed>> */
     public static array $calls = [];
 
-    public static function record(...$args): void
+    public static function record(mixed ...$args): void
     {
         self::$calls[] = $args;
     }
