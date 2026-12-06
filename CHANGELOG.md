@@ -1,3 +1,4 @@
+<!--suppress MarkdownUnresolvedLinkLabel -->
 # Changelog
 
 All notable changes to this project will be documented in this file.
@@ -12,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities
 
-## [3.0.0] - 2026.12.05
+## [3.0.0] - 2026.12.06
 
 ### Added
 
