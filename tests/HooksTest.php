@@ -215,7 +215,7 @@ class HooksTest extends TestCase
         set_error_handler(function (int $errno, string $message) use (&$warnings) {
             $warnings[] = [$errno, $message];
             return true;
-        });
+        }, E_USER_WARNING);
 
         try {
 
@@ -348,6 +348,39 @@ class HooksTest extends TestCase
         $hooks->addEvent('test', 'strlen', 10);
 
         $this->assertSame(['strtoupper', 'strlen'], array_column($hooks->getEvents('test'), 'id'));
+
+    }
+
+    public function testReAddingWithLowerPriorityReorders(): void
+    {
+
+        $hooks = new Hooks();
+
+        $hooks->addEvent('test', 'strlen');
+        $hooks->addEvent('test', 'strtoupper');
+        $hooks->addEvent('test', 'strtoupper', 5);
+
+        $this->assertSame(['strtoupper', 'strlen'], array_column($hooks->getEvents('test'), 'id'));
+
+    }
+
+    public function testHooksAddedInAndOutOfOrder(): void
+    {
+
+        $hooks = new Hooks();
+
+        // In order: no sorting needed
+        $hooks->addEvent('test', 'strlen', 1);
+        $hooks->addEvent('test', 'strtoupper', 1);
+        $hooks->addEvent('test', 'strtolower', 2);
+        $this->assertSame(['strlen', 'strtoupper', 'strtolower'], array_column($hooks->getEvents('test'), 'id'));
+
+        // Out of order, after the list was already sorted once
+        $hooks->addEvent('test', 'trim', 0);
+        $hooks->addEvent('test', 'ucfirst', 2);
+        $hooks->addEvent('test', 'lcfirst', 1);
+        $this->assertSame(['trim', 'strlen', 'strtoupper', 'lcfirst', 'strtolower', 'ucfirst'],
+            array_column($hooks->getEvents('test'), 'id'));
 
     }
 

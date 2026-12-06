@@ -8,17 +8,17 @@ interface HooksInterface
     /**
      * Adds a hook for a given event name.
      *
-     * Reserved names:
+     * Reserved names (also available as the Hooks::EVENT_ALWAYS and Hooks::EVENT_DESTRUCT constants):
      *
-     *     always: Executed whenever doEvent() is called, regardless of the name.
-     *             These hooks receive the name of the event as their first argument.
+     *     always: Executed whenever doEvent() is called, regardless of the name, before the hooks
+     *             of the named event. These hooks receive the name of the event as their first
+     *             argument, followed by any arguments passed to doEvent().
      *     destruct: Executed when the Hooks instance is destroyed (typically when the script terminates).
      *
      * @param string $name Name of event
      * @param callable $function
-     * @param int $priority Hooks are executed in ascending order of priority.
+     * @param int $priority Hooks are executed in ascending order of priority (lower numbers first).
      *                      Hooks with equal priority are executed in the order they were added.
-     *
      * @return string Hook ID, which can be passed to removeEvent()
      */
     public function addEvent(string $name, callable $function, int $priority = 10): string;
@@ -64,7 +64,6 @@ interface HooksInterface
      * @param string $name Name of event
      * @param mixed ...$args Optional argument(s) to pass to the hooks
      * @return void
-     *
      * @throws HookRecursionException
      */
     public function doEvent(string $name, mixed ...$args): void;
@@ -74,7 +73,7 @@ interface HooksInterface
      *
      * @param string $name Name of filter
      * @param callable $function
-     * @param int $priority Filters are executed in ascending order of priority.
+     * @param int $priority Filters are executed in ascending order of priority (lower numbers first).
      *                      Filters with equal priority are executed in the order they were added.
      * @return string Hook ID, which can be passed to removeFilter()
      */

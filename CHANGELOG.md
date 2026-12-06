@@ -27,10 +27,11 @@ This allows anonymous functions to be removed.
 ### Changed
 
 - Updated minimum PHP version to `8.4`.
+- `Hooks` is now a `final` class.
 - Hooks are now stored per instance instead of statically.
 - `always` hooks receive the event name as their first argument, followed by the event's arguments.
 - Hooks with equal priority are executed in the order they were added.
-- Hooks are sorted only when they change, instead of on every `doEvent()` and `doFilter()` call.
+- Hooks are sorted only when one is added out of priority order, instead of on every `doEvent()` and `doFilter()` call.
 - An exception thrown by a `destruct` hook is reported as an `E_USER_WARNING`.
 
 ### Removed

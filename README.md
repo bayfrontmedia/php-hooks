@@ -6,8 +6,8 @@ An easy to use hooks library for managing events and filters.
 - [Author](#author)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Tests](#tests)
 - [Usage](#usage)
-- [Upgrading from v2](#upgrading-from-v2)
 
 ## License
 
@@ -22,12 +22,20 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ## Requirements
 
-* PHP `^8.4` (Tested up to `8.5`)
+* PHP `^8.4` (Tested up to `8.6`)
 
 ## Installation
 
 ```shell
 composer require bayfrontmedia/php-hooks
+```
+
+## Tests
+
+```shell
+composer install
+composer test
+composer analyse
 ```
 
 ## Usage
@@ -44,9 +52,13 @@ Hooks are stored per instance. To share hooks across your application, create on
 (for example, through a service container). `Hooks` implements `Bayfront\Hooks\HooksInterface`,
 so type-hint against the interface to make your code easier to test.
 
-The constructor accepts an optional `$maxDepth` (int, default `25`): the number of times the same event or filter
-may be executed recursively from within its own hooks before a `Bayfront\Hooks\HookRecursionException` is thrown.
-This prevents a hook that triggers its own event from looping until the stack overflows.
+`Hooks` is a `final` class. To customize its behavior, implement `HooksInterface`,
+or wrap a `Hooks` instance in a class which implements it.
+
+The constructor accepts an optional `$maxDepth` (int, default `25`): the maximum number of times the same event
+or filter may be executed recursively (from within its own hooks) before a `Bayfront\Hooks\HookRecursionException`
+is thrown. This prevents a hook that triggers its own event from looping until the stack overflows.
+An `InvalidArgumentException` is thrown if `$maxDepth` is less than `1`.
 
 ### Behavior notes
 
@@ -79,9 +91,7 @@ Avoid writing their output to logs or debug output that others can see.
 - [removeFilters](#removefilters)
 - [doFilter](#dofilter)
 
-<hr />
-
-### addEvent
+## addEvent
 
 **Description:**
 
@@ -95,16 +105,14 @@ can only be removed using its hook ID.
 
 - `$name` (string): Name of event
 - `$function` (callable)
-- `$priority = 10` (int): Hooks will be executed by order of priority in ascending order
-(lower numbers = earlier execution)
+- `$priority = 10` (int): Hooks are executed in ascending order of priority (lower numbers first).
+Hooks with equal priority are executed in the order they were added.
 
 Reserved names (also available as the `Hooks::EVENT_ALWAYS` and `Hooks::EVENT_DESTRUCT` constants):
 
-- `always`: These hooks will always be executed whenever `doEvent()` is called, regardless of the name.
-They run before the hooks of the named event, and receive the name of the event as their first argument,
-followed by any arguments passed to `doEvent()`.
-- `destruct`: These hooks will be executed when the `Hooks` instance is destroyed
-(typically when the script terminates).
+- `always`: Executed whenever `doEvent()` is called, regardless of the name, before the hooks of the named event.
+These hooks receive the name of the event as their first argument, followed by any arguments passed to `doEvent()`.
+- `destruct`: Executed when the `Hooks` instance is destroyed (typically when the script terminates).
 
 **Returns:**
 
@@ -137,13 +145,13 @@ $hooks->addEvent('name', 'my_name');
 Inside class scope
 
 ```php
-use Bayfront\Hooks\Hooks;
+use Bayfront\Hooks\HooksInterface;
 
 class MyClass {
 
-    protected $hooks;
+    protected HooksInterface $hooks;
 
-    public function __construct(Hooks $hooks) {
+    public function __construct(HooksInterface $hooks) {
 
         $this->hooks = $hooks;
 
@@ -193,13 +201,11 @@ $hooks->addEvent('always', function(string $event, ...$args) {
 });
 ```
 
-<hr />
-
-### hasEvent
+## hasEvent
 
 **Description:**
 
-Checks if any events exist for a given name. 
+Checks if any hooks exist for a given event name.
 
 **Parameters:**
 
@@ -217,17 +223,15 @@ if ($hooks->hasEvent('name')) {
 }
 ```
 
-<hr />
-
-### getEvents
+## getEvents
 
 **Description:**
 
-Return array of all hooks for all events, or of a given event name. 
+Returns all hooks for all events, or for a given event name, in order of execution.
 
 **Parameters:**
 
-- `$name = NULL` (string|null): Name of event
+- `$name = NULL` (string|null): Name of event, or `NULL` for all events
 
 **Returns:**
 
@@ -242,13 +246,11 @@ print_r($hooks->getEvents()); // Returns all hooks for all events
 print_r($hooks->getEvents('name')); // Returns all hooks for "name" event
 ```
 
-<hr />
-
-### removeEvent
+## removeEvent
 
 **Description:**
 
-Removes hook from a given event, if existing. 
+Removes a hook from a given event, if existing.
 
 **Parameters:**
 
@@ -265,7 +267,8 @@ Removes hook from a given event, if existing.
 $hooks->removeEvent('name', 'my_name');
 ```
 
-To remove a hook for a function from within a class scope, the `$hook` parameter must be an array whose first value is the same instance of the class, and second value is the name of the function within the class:
+To remove a hook for a function from within a class scope, the `$hook` parameter must be an array 
+whose first value is the same instance of the class, and second value is the name of the function within the class:
 
 ```php
 $hooks->removeEvent('name', [$my_class, 'my_name']);
@@ -280,13 +283,12 @@ $id = $hooks->addEvent('name', function($name) {
 
 $hooks->removeEvent('name', $id);
 ```
-<hr />
 
-### removeEvents
+## removeEvents
 
 **Description:**
 
-Removes all hooks from a given event, if existing. 
+Removes all hooks from a given event, if existing.
 
 **Parameters:**
 
@@ -302,18 +304,16 @@ Removes all hooks from a given event, if existing.
 $hooks->removeEvents('name');
 ```
 
-<hr />
-
-### doEvent
+## doEvent
 
 **Description:**
 
-Execute queued hooks for a given event in order of priority. 
+Executes hooks for a given event in order of priority.
 
 **Parameters:**
 
 - `$name` (string): Name of event
-- `...$args` (mixed): Optional additional argument(s) to be passed to the functions hooked to the event
+- `...$args` (mixed): Optional argument(s) to pass to the hooks
 
 **Returns:**
 
@@ -329,20 +329,18 @@ Execute queued hooks for a given event in order of priority.
 $hooks->doEvent('name', 'John');
 ```
 
-<hr />
-
-### addFilter
+## addFilter
 
 **Description:**
 
-Adds a hook for a given filter name. 
+Adds a hook for a given filter name.
 
 **Parameters:**
 
 - `$name` (string): Name of filter
 - `$function` (callable)
-- `$priority = 10` (int): Filters will be executed in order of priority in ascending order 
-(lower numbers = earlier execution)
+- `$priority = 10` (int): Filters are executed in ascending order of priority (lower numbers first).
+Filters with equal priority are executed in the order they were added.
 
 **Returns:**
 
@@ -375,13 +373,13 @@ $hooks->addFilter('name', 'uppercase');
 Inside class scope
 
 ```php
-use Bayfront\Hooks\Hooks;
+use Bayfront\Hooks\HooksInterface;
 
 class MyClass {
 
-    protected $hooks;
+    protected HooksInterface $hooks;
 
-    public function __construct(Hooks $hooks) {
+    public function __construct(HooksInterface $hooks) {
 
         $this->hooks = $hooks;
 
@@ -411,13 +409,11 @@ $hooks->addFilter('name', function($name) use ($prefix) {
 });
 ```
 
-<hr />
-
-### hasFilter
+## hasFilter
 
 **Description:**
 
-Checks if any filters exist for a given name. 
+Checks if any hooks exist for a given filter name.
 
 **Parameters:**
 
@@ -435,17 +431,15 @@ if ($hooks->hasFilter('name')) {
 }
 ```
 
-<hr />
-
-### getFilters
+## getFilters
 
 **Description:**
 
-Return array of all hooks for all filters, or of a given filter name.
+Returns all hooks for all filters, or for a given filter name, in order of execution.
 
 **Parameters:**
 
-- `$name = NULL` (string|null): Name of filter
+- `$name = NULL` (string|null): Name of filter, or `NULL` for all filters
 
 **Returns:**
 
@@ -460,13 +454,11 @@ print_r($hooks->getFilters()); // Returns all hooks for all filters
 print_r($hooks->getFilters('name')); // Returns all hooks for "name" filter
 ```
 
-<hr />
-
-### removeFilter
+## removeFilter
 
 **Description:**
 
-Removes hook from a given filter, if existing. 
+Removes a hook from a given filter, if existing.
 
 **Parameters:**
 
@@ -483,7 +475,8 @@ Removes hook from a given filter, if existing.
 $hooks->removeFilter('name', 'uppercase');
 ```
 
-To remove a hook for a function from within a class scope, the `$hook` parameter must be an array whose first value is the same instance of the class, and second value is the name of the function within the class:
+To remove a hook for a function from within a class scope, the `$hook` parameter must be an array 
+whose first value is the same instance of the class, and second value is the name of the function within the class:
 
 ```php
 $hooks->removeFilter('name', [$my_class, 'uppercase']);
@@ -499,9 +492,7 @@ $id = $hooks->addFilter('name', function($name) {
 $hooks->removeFilter('name', $id);
 ```
 
-<hr />
-
-### removeFilters
+## removeFilters
 
 **Description:**
 
@@ -521,13 +512,11 @@ Removes all hooks from a given filter, if existing.
 $hooks->removeFilters('name');
 ```
 
-<hr />
-
-### doFilter
+## doFilter
 
 **Description:**
 
-Filters value through queued filters in order of priority.
+Passes a value through the hooks for a given filter in order of priority.
 
 **Parameters:**
 
@@ -547,15 +536,3 @@ Filters value through queued filters in order of priority.
 ```php
 echo $hooks->doFilter('name', 'John');
 ```
-
-## Upgrading from v2
-
-- PHP `8.4` or newer is now required.
-- Hooks are now stored per instance instead of being shared by every instance. If your application creates more
-than one `Hooks` instance and relies on them sharing hooks, share a single instance instead.
-- `destruct` hooks now run once, when the instance they were added to is destroyed. Previously they ran once
-for every instance destroyed.
-- `always` hooks now receive the name of the event as their first argument, followed by the arguments passed to
-`doEvent()` as separate arguments. Previously they received a single array of arguments.
-- `addEvent()` and `addFilter()` now return a hook ID (string) instead of `void`.
-- A `HookRecursionException` is thrown when an event or filter recurses beyond the maximum depth.
