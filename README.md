@@ -6,6 +6,7 @@ An easy to use hooks library for managing events and filters.
 - [Author](#author)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Tests](#tests)
 - [Usage](#usage)
 
 ## License
@@ -21,23 +22,33 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ## Requirements
 
-* PHP `^8.0` (Tested up to `8.4`)
+- PHP `^8.0` (Tested up to `8.5`)
 
 ## Installation
 
-```
+```shell
 composer require bayfrontmedia/php-hooks
+```
+
+## Tests
+
+```shell
+composer install
+composer test
+composer analyse
 ```
 
 ## Usage
 
 ### Start using hooks
 
-```
+```php
 use Bayfront\Hooks\Hooks;
 
 $hooks = new Hooks();
 ```
+
+Hooks are stored statically, so they are shared by all `Hooks` instances.
 
 ### Public methods
 
@@ -67,19 +78,22 @@ $hooks = new Hooks();
 
 Adds a hook for a given event name. 
 
-**NOTE:** Anonymous functions are unable to be removed with `removeEvent()`, so use them carefully.
+**NOTE:** Anonymous functions can only be removed with `removeEvent()` by passing the same closure instance, 
+so use them carefully.
 
 **Parameters:**
 
 - `$name` (string): Name of event
 - `$function` (callable)
 - `$priority = 10` (int): Hooks will be executed by order of priority in ascending order
-(lower numbers = earlier execution)
+(lower numbers = earlier execution). Hooks with equal priority are executed in the order they were added.
 
-Reserved names:
+Reserved names (also available as the `Hooks::EVENT_ALWAYS` and `Hooks::EVENT_DESTRUCT` constants):
 
-- `always`: These hooks will always be executed whenever `doEvent()` is called, regardless of the name.
-- `destruct`: These hooks will be executed when the script terminates.
+- `always`: These hooks will always be executed whenever `doEvent()` is called, regardless of the name,
+before the hooks of the named event. They receive an array of the arguments passed to `doEvent()`.
+- `destruct`: These hooks will be executed once the last `Hooks` instance is destroyed 
+  (typically when the script terminates).
 
 **Returns:**
 
@@ -89,7 +103,7 @@ Reserved names:
 
 Anonymous function
 
-```
+```php
 $hooks->addEvent('name', function($name) {
 
     echo 'My name is ' . $name;
@@ -99,7 +113,7 @@ $hooks->addEvent('name', function($name) {
 
 Named function
 
-```
+```php
 function my_name($name) {
 
     echo 'My name is ' . $name;
@@ -111,7 +125,7 @@ $hooks->addEvent('name', 'my_name');
 
 Inside class scope
 
-```
+```php
 use Bayfront\Hooks\Hooks;
 
 class MyClass {
@@ -138,7 +152,7 @@ $my_class = new MyClass($hooks);
 
 Use variables from outside scope
 
-```
+```php
 $prefix = 'My name is ';
 
 $hooks->addEvent('name', function($name) use ($prefix) {
@@ -166,7 +180,7 @@ Checks if any events exist for a given name.
 
 **Example:**
 
-```
+```php
 if ($hooks->hasEvent('name')) {
     // Do something
 }
@@ -190,7 +204,7 @@ Return array of all hooks for all events, or of a given event name.
 
 **Example:**
 
-```
+```php
 print_r($hooks->getEvents()); // Returns all hooks for all events
 
 print_r($hooks->getEvents('name')); // Returns all hooks for "name" event
@@ -204,7 +218,7 @@ print_r($hooks->getEvents('name')); // Returns all hooks for "name" event
 
 Removes hook from a given event, if existing. 
 
-**NOTE:** Hooks using anonymous functions cannot be removed using this method.
+**NOTE:** Hooks using anonymous functions can only be removed by passing the same closure instance.
 
 **Parameters:**
 
@@ -217,15 +231,20 @@ Removes hook from a given event, if existing.
 
 **Example:**
 
-```
+```php
 $hooks->removeEvent('name', 'my_name');
 ```
 
-To remove a hook for a function from within a class scope, the `$function` parameter must be an array whose first value is an instance of the class, and second value is the name of the function within the class:
+To remove a hook for a function from within a class scope, the `$function` parameter must be an array whose first value 
+is an instance of the class, and second value is the name of the function within the class:
 
-```
+```php
 $hooks->removeEvent('name', [$my_class, 'my_name']);
 ```
+
+Static methods can be removed using either `[MyClass::class, 'my_name']` or `'MyClass::my_name'`, 
+regardless of which was used to add the hook.
+
 <hr />
 
 ### removeEvents
@@ -244,7 +263,7 @@ Removes all hooks from a given event, if existing.
 
 **Example:**
 
-```
+```php
 $hooks->removeEvents('name');
 ```
 
@@ -267,7 +286,7 @@ Execute queued hooks for a given event in order of priority.
 
 **Example:**
 
-```
+```php
 $hooks->doEvent('name', 'John');
 ```
 
@@ -284,7 +303,7 @@ Adds a hook for a given filter name.
 - `$name` (string): Name of filter
 - `$function` (callable)
 - `$priority = 10` (int): Filters will be executed in order of priority in ascending order 
-(lower numbers = earlier execution)
+(lower numbers = earlier execution). Filters with equal priority are executed in the order they were added.
 
 **Returns:**
 
@@ -294,7 +313,7 @@ Adds a hook for a given filter name.
 
 Anonymous function
 
-```
+```php
 $hooks->addFilter('name', function($name) {
 
     return strtoupper($name);
@@ -304,7 +323,7 @@ $hooks->addFilter('name', function($name) {
 
 Named function
 
-```
+```php
 function uppercase($name) {
 
     return strtoupper($name);
@@ -316,7 +335,7 @@ $hooks->addFilter('name', 'uppercase');
 
 Inside class scope
 
-```
+```php
 use Bayfront\Hooks\Hooks;
 
 class MyClass {
@@ -343,7 +362,7 @@ $my_class = new MyClass($hooks);
 
 Use variables from outside scope
 
-```
+```php
 $prefix = 'My name is ';
 
 $hooks->addFilter('name', function($name) use ($prefix) {
@@ -371,7 +390,7 @@ Checks if any filters exist for a given name.
 
 **Example:**
 
-```
+```php
 if ($hooks->hasFilter('name')) {
     // Do something
 }
@@ -395,7 +414,7 @@ Return array of all hooks for all filters, or of a given filter name.
 
 **Example:**
 
-```
+```php
 print_r($hooks->getFilters()); // Returns all hooks for all filters
 
 print_r($hooks->getFilters('name')); // Returns all hooks for "name" filter
@@ -409,7 +428,7 @@ print_r($hooks->getFilters('name')); // Returns all hooks for "name" filter
 
 Removes hook from a given filter, if existing. 
 
-**NOTE:** Hooks using anonymous functions cannot be removed using this method
+**NOTE:** Hooks using anonymous functions can only be removed by passing the same closure instance.
 
 **Parameters:**
 
@@ -422,15 +441,19 @@ Removes hook from a given filter, if existing.
 
 **Example:**
 
-```
+```php
 $hooks->removeFilter('name', 'uppercase');
 ```
 
-To remove a hook for a function from within a class scope, the `$function` parameter must be an array whose first value is an instance of the class, and second value is the name of the function within the class:
+To remove a hook for a function from within a class scope, the `$function` parameter must be an array whose first value 
+is an instance of the class, and second value is the name of the function within the class:
 
-```
+```php
 $hooks->removeFilter('name', [$my_class, 'uppercase']);
 ```
+
+Static methods can be removed using either `[MyClass::class, 'uppercase']` or `'MyClass::uppercase'`, 
+regardless of which was used to add the hook.
 
 <hr />
 
@@ -450,7 +473,7 @@ Removes all hooks from a given filter, if existing.
 
 **Example:**
 
-```
+```php
 $hooks->removeFilters('name');
 ```
 
@@ -473,6 +496,6 @@ Filters value through queued filters in order of priority.
 
 **Example:**
 
-```
+```php
 echo $hooks->doFilter('name', 'John');
 ```
