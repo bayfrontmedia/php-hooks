@@ -12,6 +12,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities
 
+## [2.1.0] - 2026.12.08
+
+### Added
+
+- Added `Hooks::EVENT_ALWAYS` and `Hooks::EVENT_DESTRUCT` constants.
+- Added PHPUnit tests, PHPStan analysis and a GitHub Actions workflow.
+- Tested up to PHP v8.5.
+
+### Changed
+
+- Hooks with equal priority are executed in the order they were added.
+- Hooks are sorted only after they have changed, instead of on every `doEvent()` and `doFilter()` call.
+- Static methods can be removed using either `[MyClass::class, 'method']` or `'MyClass::method'`,
+regardless of which was used to add the hook.
+
+### Removed
+
+- Removed the `bayfrontmedia/php-array-helpers` dependency.
+
+### Fixed
+
+- Fixed `destruct` hooks running once for every `Hooks` instance destroyed. 
+  They now run once the last instance is destroyed.
+- Fixed `always` hooks running twice when calling `doEvent('always')`.
+- Fixed a `TypeError` when adding or removing static method callables, such as `[MyClass::class, 'method']`.
+- Fixed `hasEvent()` and `hasFilter()` returning `true` after the last hook was removed.
+
 ## [2.0.1] - 2024.12.23
 
 ### Added
